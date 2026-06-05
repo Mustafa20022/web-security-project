@@ -1,0 +1,5 @@
+ssl/server.key
+ssl/server.crt
+__pycache__/
+*.pyc
+.env

@@ -1,0 +1,134 @@
+# ============================================
+# Docker Compose - Web Security Project
+# University of Damascus - OS2 Final Project
+# ============================================
+
+# إصدار صيغة Docker Compose
+version: '3.8'
+
+# ─────────────────────────────────────────
+# تعريف الـ Services (Containers)
+# ─────────────────────────────────────────
+services:
+
+  # ══════════════════════════════════════
+  # Service 1: Web Application Instance 1
+  # ══════════════════════════════════════
+  app1:
+    # بناء الصورة من مجلد app
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+
+    # اسم الـ container
+    container_name: app1
+
+    # متغيرات البيئة
+    environment:
+      - CONTAINER_NAME=app1
+      - FLASK_ENV=production
+
+    # لا نعرض port خارجياً
+    # app1 يتكلم مع Apache فقط داخل الـ network
+    expose:
+      - "5000"
+
+    # الشبكة التي ينتمي إليها
+    networks:
+      - webnet
+
+    # إعادة التشغيل تلقائياً لو تعطّل
+    restart: unless-stopped
+
+    # فحص الصحة
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # ══════════════════════════════════════
+  # Service 2: Web Application Instance 2
+  # ══════════════════════════════════════
+  app2:
+    # نفس الـ Image تماماً مثل app1
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+
+    container_name: app2
+
+    environment:
+      - CONTAINER_NAME=app2
+      - FLASK_ENV=production
+
+    expose:
+      - "5000"
+
+    networks:
+      - webnet
+
+    restart: unless-stopped
+
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # ══════════════════════════════════════
+  # Service 3: Apache Load Balancer
+  # ══════════════════════════════════════
+  apache_lb:
+    # بناء الصورة من مجلد apache
+    build:
+      context: ./apache
+      dockerfile: Dockerfile
+
+    container_name: apache_lb
+
+    # يعتمد على app1 و app2
+    # لا يبدأ قبلهما
+    depends_on:
+      app1:
+        condition: service_healthy
+      app2:
+        condition: service_healthy
+
+    # المنافذ المعرّضة للخارج
+    ports:
+      - "80:80"      # HTTP  (سيُعاد توجيهه لـ HTTPS)
+      - "443:443"    # HTTPS (الرئيسي)
+
+    # تمرير شهادات SSL عبر Volume
+    volumes:
+      - ./ssl/server.crt:/usr/local/apache2/conf/ssl/server.crt:ro
+      - ./ssl/server.key:/usr/local/apache2/conf/ssl/server.key:ro
+
+    networks:
+      - webnet
+
+    restart: unless-stopped
+
+    # فحص صحة Apache
+    healthcheck:
+      test: ["CMD", "httpd", "-t"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+# ─────────────────────────────────────────
+# تعريف الشبكة
+# ─────────────────────────────────────────
+networks:
+  webnet:
+    # bridge = الشبكة الافتراضية في Docker
+    driver: bridge
+
+    # اسم الشبكة في النظام
+    name: webnet
